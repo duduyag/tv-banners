@@ -89,12 +89,12 @@ public class MainActivity extends Activity {
             String u = url.getText().toString().trim();
             if (!u.isEmpty()) Prefs.setFeedUrl(this, u);
             Prefs.setEnabled(this, true);
-            startService(OverlayService.ACTION_RELOAD);
+            runService(OverlayService.ACTION_RELOAD);
             Toast.makeText(this, "Started - checking for banners…", Toast.LENGTH_SHORT).show();
         });
         show.setOnClickListener(v -> {
             Prefs.setEnabled(this, true);
-            startService(OverlayService.ACTION_SHOW_NOW);
+            runService(OverlayService.ACTION_SHOW_NOW);
             Toast.makeText(this, "Press HOME to see it over another app", Toast.LENGTH_SHORT).show();
         });
         perm.setOnClickListener(v -> {
@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         setContentView(sv);
         start.requestFocus();
 
-        if (Prefs.enabled(this)) startService(null);
+        if (Prefs.enabled(this)) runService(null);
     }
 
     @Override
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
-    private void startService(String action) {
+    private void runService(String action) {
         Intent i = new Intent(this, OverlayService.class);
         if (action != null) i.setAction(action);
         startForegroundService(i);
