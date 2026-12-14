@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The feed URL baked into the app as default (can be changed on the TV).
+// The GitHub workflow passes -PfeedUrl=https://<owner>.github.io/<repo>/playlist.json
+def feedUrl = project.findProperty('feedUrl') ?: 'https://duduyag.github.io/tv-banners/playlist.json'
+def runNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
+android {
+    namespace 'com.drdudu.tvbanners'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.drdudu.tvbanners'
+        minSdk 26
+        targetSdk 33
+        versionCode runNo
+        versionName "1.0.${runNo}"
+        buildConfigField 'String', 'DEFAULT_FEED_URL', "\"${feedUrl}\""
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('release.jks')
+            storePassword 'tvbanners'
+            keyAlias 'tvbanners'
+            keyPassword 'tvbanners'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

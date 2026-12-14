@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV Banners – preview</title>
+<style>
+  body { margin: 0; font-family: system-ui, Arial, sans-serif; background: #0b1117; color: #e8eef4; }
+  header { padding: 16px 24px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  button { background: #1e3242; color: #fff; border: 1px solid #4fc3f7; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  .tv { position: relative; width: min(96vw, 1200px); aspect-ratio: 16/9; margin: 0 auto;
+        background: linear-gradient(135deg, #2b3a4a, #121a22); border-radius: 10px; overflow: hidden; }
+  .tv::after { content: "TV content keeps playing here"; position: absolute; inset: 0; display: grid; place-items: center;
+               color: #ffffff30; font-size: 3vw; }
+  .card { position: absolute; z-index: 2; box-sizing: border-box; border-style: solid; opacity: 0; transition: opacity .7s; }
+  .card.on { opacity: 1; }
+  .card img, .card video { display: block; max-width: 100%; margin: 0 auto; }
+  .card .t { font-weight: 700; unicode-bidi: plaintext; text-align: start; text-shadow: 0 1px 3px #0009; }
+  .card .x { unicode-bidi: plaintext; text-align: start; white-space: pre-line; text-shadow: 0 1px 3px #0009; }
+  table { margin: 20px auto; border-collapse: collapse; width: min(96vw, 1200px); font-size: 14px; }
+  td, th { border-bottom: 1px solid #22303c; padding: 6px 8px; text-align: start; unicode-bidi: plaintext; }
+  .muted { color: #8aa0b4; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TV Banners – preview</h1>
+  <button id="next">Show next banner</button>
+  <span class="muted" id="info"></span>
+</header>
+<div class="tv" id="tv"></div>
+<table id="list"><thead><tr><th>#</th><th>File</th><th>Title</th><th>Text</th><th>Dates</th></tr></thead><tbody></tbody></table>
+<script>
+(async () => {
+  const res = await fetch('playlist.json?t=' + Date.now());
+  const pl = await res.json();
+  const s = Object.assign({ intervalSeconds: 300, durationSeconds: 15, widthPercent: 28, marginPercent: 4,
+    position: 'bottom-right', background: '#E6101820', textColor: '#FFFFFF', accentColor: '#4FC3F7', activeHours: '' }, pl.settings || {});
+  const tv = document.getElementById('tv');
+  const argb = c => { // Android #AARRGGBB -> CSS
+    if (/^#[0-9a-f]{8}$/i.test(c)) return '#' + c.slice(3) + c.slice(1, 3);
+    return c;
+  };
+  document.getElementById('info').textContent =
+    `${pl.items.length} banner(s) · every ${s.intervalSeconds}s for ${s.durationSeconds}s · ${s.position}` +
+    (s.activeHours ? ` · hours ${s.activeHours}` : '') + (s.activeDays ? ` · days ${s.activeDays.join(',')}` : '') +
+    ` · updated ${new Date(pl.generated).toLocaleString()}`;
+  const tbody = document.querySelector('#list tbody');
+  pl.items.forEach((it, i) => {
+    const tr = document.createElement('tr');
+    [i + 1, decodeURIComponent(it.file), it.title || '', it.text || '', [it.from, it.until].filter(Boolean).join(' → ')]
+      .forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); });
+    tbody.appendChild(tr);
+  });
+  let idx = 0, card = null;
+  function show() {
+    if (!pl.items.length) return;
+    if (card) card.remove();
+    const it = pl.items[idx++ % pl.items.length];
+    const W = tv.clientWidth, H = tv.clientHeight;
+    const cw = W * s.widthPercent / 100, m = W * s.marginPercent / 100, pad = Math.max(4, cw / 28);
+    card = document.createElement('div');
+    card.className = 'card';
+    Object.assign(card.style, { width: cw + 'px', padding: pad + 'px', background: argb(s.background),
+      borderColor: argb(s.accentColor), borderWidth: Math.max(1, cw / 220) + 'px', borderRadius: (cw / 22) + 'px', color: argb(s.textColor) });
+    card.style[s.position.startsWith('top') ? 'top' : 'bottom'] = m + 'px';
+    card.style[s.position.endsWith('left') ? 'left' : 'right'] = m + 'px';
+    const media = document.createElement(it.type === 'video' ? 'video' : 'img');
+    media.src = it.file;
+    media.style.maxHeight = (H * 0.5) + 'px';
+    if (it.type === 'video') { media.muted = true; media.autoplay = true; media.loop = true; media.playsInline = true; }
+    card.appendChild(media);
+    if (it.title) { const t = document.createElement('div'); t.className = 't'; t.textContent = it.title; t.style.fontSize = (cw / 15) + 'px'; card.appendChild(t); }
+    if (it.text) { const x = document.createElement('div'); x.className = 'x'; x.textContent = it.text; x.style.fontSize = (cw / 21) + 'px'; card.appendChild(x); }
+    tv.appendChild(card);
+    requestAnimationFrame(() => requestAnimationFrame(() => card.classList.add('on')));
+  }
+  document.getElementById('next').onclick = show;
+  show();
+  setInterval(show, 6000); // the preview rotates faster than the TV does
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "intervalSeconds": 180,
+  "durationSeconds": 15,
+  "maxVideoSeconds": 45,
+  "firstDelaySeconds": 15,
+  "position": "bottom-right",
+  "widthPercent": 28,
+  "marginPercent": 4,
+  "refreshMinutes": 10,
+  "activeHours": "08:00-20:00",
+  "activeDays": ["sun", "mon", "tue", "wed", "thu", "fri"],
+  "mute": true,
+  "background": "#E6101820",
+  "textColor": "#FFFFFF",
+  "accentColor": "#4FC3F7"
+}

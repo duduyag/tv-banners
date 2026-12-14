@@ -1,0 +1,52 @@
+name: Build TV app (APK)
+
+on:
+  push:
+    paths:
+      - 'app/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build signed APK
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          FEED="https://${OWNER,,}.github.io/${REPO}/playlist.json"
+          echo "Default feed: $FEED"
+          gradle :app:assembleRelease -PfeedUrl="$FEED" --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk tv-banners.apk
+
+      - name: Publish APK as a release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-latest
+          name: TV Banners app (latest build)
+          body: "Install tv-banners.apk on the Xiaomi TV Box. Build #${{ github.run_number }}."
+          files: tv-banners.apk
+          make_latest: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-banners-apk
+          path: tv-banners.apk
