@@ -36,6 +36,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+
+        // Remote commands from the Windows "TV Banners Manager" (via adb):
+        //   am start -n com.drdudu.tvbanners/.MainActivity --ez reload true
+        //   am start -n com.drdudu.tvbanners/.MainActivity --ez show_now true
+        Intent cmd = getIntent();
+        if (cmd != null && (cmd.getBooleanExtra("reload", false) || cmd.getBooleanExtra("show_now", false))) {
+            Prefs.setEnabled(this, true);
+            if (cmd.getBooleanExtra("reload", false)) runService(OverlayService.ACTION_RELOAD);
+            if (cmd.getBooleanExtra("show_now", false)) runService(OverlayService.ACTION_SHOW_NOW);
+            finish();
+            return;
+        }
+
         int pad = dp(40);
 
         LinearLayout root = new LinearLayout(this);
