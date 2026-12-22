@@ -1,4 +1,0 @@
-Second example banner
-Any text you want, two or three short lines.
-from: 2026-12-01
-until: 2027-12-31

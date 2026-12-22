@@ -1,3 +1,0 @@
-Example video
-Videos play muted and loop for 20 seconds.
-duration: 20
