@@ -8,7 +8,7 @@
   "marginPercent": 4,
   "refreshMinutes": 10,
   "activeHours": "08:00-20:00",
-  "activeDays": ["sun", "mon", "tue", "wed", "thu", "fri"],
+  "activeDays": ["sun","mon","tue","wed","thu","fri"],
   "mute": true,
   "background": "#E6101820",
   "textColor": "#FFFFFF",
