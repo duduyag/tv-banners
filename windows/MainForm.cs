@@ -28,7 +28,7 @@ namespace TVBannersManager
         readonly AppConfig cfg = AppConfig.Load();
         readonly List<Banner> banners = new List<Banner>();
         Dictionary<string, object> settings = new Dictionary<string, object>();
-        bool dirty, loading, busy;
+        bool dirty, loading, loadingSettings, settingsLoaded, busy;
 
         static readonly Color Accent = Color.FromArgb(0, 120, 212);
         static readonly Font UiFont = new Font("Segoe UI", 10f);
@@ -83,6 +83,7 @@ namespace TVBannersManager
             tabs.TabPages.Add(BuildTvTab());
             Controls.Add(tabs);
             Controls.SetChildIndex(tabs, 0);
+            tabs.Deselecting += (s, e) => { ValidateChildren(); if (ReadSettingsFromUi()) SetDirty(true); };
 
             Shown += async (s, e) => await Startup();
             FormClosing += (s, e) =>
@@ -545,6 +546,17 @@ namespace TVBannersManager
 
         void RefreshList(int select)
         {
+            try { RefreshListInner(select); } finally { loading = false; }
+            if (select >= 0 && select < list.Items.Count)
+            {
+                list.Items[select].Selected = true;
+                list.Items[select].EnsureVisible();
+            }
+            ShowSelected();
+        }
+
+        void RefreshListInner(int select)
+        {
             loading = true;
             list.BeginUpdate();
             list.Items.Clear();
@@ -564,13 +576,6 @@ namespace TVBannersManager
                 list.Items.Add(it);
             }
             list.EndUpdate();
-            loading = false;
-            if (select >= 0 && select < list.Items.Count)
-            {
-                list.Items[select].Selected = true;
-                list.Items[select].EnsureVisible();
-            }
-            ShowSelected();
         }
 
         static string Nice(string iso)
@@ -724,7 +729,7 @@ namespace TVBannersManager
 
         void ShowSettings()
         {
-            loading = true;
+            loadingSettings = true;
             numInterval.Value = Clamp((int)Math.Round(Json.Int(settings, "intervalSeconds", 180) / 60.0), 1, 240);
             numDuration.Value = Clamp(Json.Int(settings, "durationSeconds", 15), 3, 300);
             numWidth.Value = Clamp(Json.Int(settings, "widthPercent", 28), 10, 60);
@@ -740,14 +745,24 @@ namespace TVBannersManager
             for (int i = 0; i < 7; i++) chkDays[i].Checked = days.Count == 0 || days.Any(d => d.StartsWith(DayKeys[i]));
             object mute;
             chkMute.Checked = !settings.TryGetValue("mute", out mute) || !(mute is bool) || (bool)mute;
-            loading = false;
+            loadingSettings = false;
+            settingsLoaded = true;
         }
 
         static int Clamp(int v, int lo, int hi) => Math.Max(lo, Math.Min(hi, v));
 
         void SettingsChanged()
         {
-            if (loading) return;
+            if (loadingSettings) return;
+            if (ReadSettingsFromUi()) SetDirty(true);
+        }
+
+        /// <summary>Copies the Timing & look controls into the settings. Returns true if anything changed.</summary>
+        bool ReadSettingsFromUi()
+        {
+            if (loadingSettings || !settingsLoaded || numWidth == null) return false;
+            string before = Json.Pretty(settings);
+            // Reading .Value also commits a number that was typed but not yet confirmed.
             settings["intervalSeconds"] = (int)numInterval.Value * 60;
             settings["durationSeconds"] = (int)numDuration.Value;
             settings["widthPercent"] = (int)numWidth.Value;
@@ -757,7 +772,7 @@ namespace TVBannersManager
             for (int i = 0; i < 7; i++) if (chkDays[i].Checked) days.Add(DayKeys[i]);
             settings["activeDays"] = days.Count == 7 ? new List<string>() : days;
             settings["mute"] = chkMute.Checked;
-            SetDirty(true);
+            return Json.Pretty(settings) != before;
         }
 
         // =====================================================================  publish
@@ -765,6 +780,8 @@ namespace TVBannersManager
         async Task Publish()
         {
             if (busy) return;
+            ValidateChildren();
+            ReadSettingsFromUi();
             if (string.IsNullOrEmpty(cfg.Token)) { await ConnectGitHub(); if (string.IsNullOrEmpty(cfg.Token)) return; }
             if (banners.Count == 0 && MessageBox.Show(this, "There are no banners. Publish an empty list?", "Publish", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             SetBusy(true);
@@ -813,7 +830,7 @@ namespace TVBannersManager
                 SetDirty(false);
                 RefreshList(list.SelectedIndices.Count > 0 ? list.SelectedIndices[0] : 0);
                 if (commit == null) { Status("Nothing changed – the TV already has these banners."); return; }
-                Status("Published ✔  The TV will update within about 2 minutes.");
+                Status("Published ✔  (size " + Json.Int(settings, "widthPercent", 28) + "%, every " + (Json.Int(settings, "intervalSeconds", 180) / 60) + " min)  The TV will update within about 2 minutes.");
                 var __ = PushToTvWhenReady(started);
             }
             catch (Exception ex)
