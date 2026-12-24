@@ -1,10 +1,10 @@
 {
-  "intervalSeconds": 180,
-  "durationSeconds": 15,
+  "intervalSeconds": 300,
+  "durationSeconds": 25,
   "maxVideoSeconds": 45,
   "firstDelaySeconds": 15,
   "position": "bottom-right",
-  "widthPercent": 28,
+  "widthPercent": 40,
   "marginPercent": 4,
   "refreshMinutes": 10,
   "activeHours": "08:00-20:00",
