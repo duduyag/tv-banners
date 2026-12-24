@@ -67,9 +67,18 @@ namespace TVBannersManager
         static readonly string[] DayKeys = { "sun", "mon", "tue", "wed", "thu", "fri", "sat" };
         static readonly string[] DayNames = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
 
+        static string VersionText
+        {
+            get
+            {
+                var v = typeof(MainForm).Assembly.GetName().Version;
+                return "v" + v.Major + "." + v.Minor + "." + v.Build;
+            }
+        }
+
         public MainForm()
         {
-            Text = "TV Banners Manager";
+            Text = "TV Banners Manager " + VersionText;
             Font = UiFont;
             Size = new Size(1100, 760);
             MinimumSize = new Size(900, 620);
@@ -99,7 +108,7 @@ namespace TVBannersManager
         void BuildHeader()
         {
             var top = new Panel { Dock = DockStyle.Top, Height = 56, BackColor = Color.FromArgb(16, 24, 32), Padding = new Padding(14, 0, 14, 0) };
-            var title = new Label { Text = "TV Banners Manager", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f), AutoSize = true, Location = new Point(14, 13) };
+            var title = new Label { Text = "TV Banners Manager   " + VersionText, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 15f), AutoSize = true, Location = new Point(14, 13) };
             btnGitHub = new Button { Text = "Connect GitHub", AutoSize = true, Dock = DockStyle.Right, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Accent };
             btnGitHub.FlatAppearance.BorderSize = 0;
             btnGitHub.Click += async (s, e) => await ConnectGitHub();
