@@ -263,19 +263,35 @@ namespace TVBannersManager
             chkMute.CheckedChanged += (s, e) => SettingsChanged();
             foreach (var c in chkDays) c.CheckedChanged += (s, e) => SettingsChanged();
 
+            var btnSaveSettings = new Button
+            {
+                Text = "Save && send to TV", AutoSize = true, Font = BigFont, BackColor = Accent, ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Padding = new Padding(16, 4, 16, 4), Margin = new Padding(0, 18, 0, 0)
+            };
+            btnSaveSettings.FlatAppearance.BorderSize = 0;
+            btnSaveSettings.Click += async (s, e) => { await Publish(); if (!lblStatus.Text.StartsWith("Publish failed")) MessageBox.Show(this, lblStatus.Text, "TV Banners", MessageBoxButtons.OK, MessageBoxIcon.Information); };
+            int r0 = t.RowCount; t.RowCount = r0 + 1;
+            t.Controls.Add(btnSaveSettings, 0, r0);
+            t.SetColumnSpan(btnSaveSettings, 2);
             var note = new Label
             {
-                Text = "Changes here are sent to the TV when you click \"Publish to TV\" on the Banners tab.",
-                AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 16, 0, 0)
+                Text = "This saves these settings together with your banners. The TV updates within about 2 minutes.",
+                AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 8, 0, 0)
             };
-            t.Controls.Add(note, 0, t.RowCount);
+            t.Controls.Add(note, 0, r0 + 1);
             t.SetColumnSpan(note, 2);
 
             var adv = new GroupBox { Text = "Advanced", Dock = DockStyle.Top, Height = 110, Padding = new Padding(10) };
             var advFlow = new FlowLayoutPanel { Dock = DockStyle.Fill };
             txtRepo = new TextBox { Width = 260, Text = cfg.Repo };
-            var btnSaveRepo = new Button { Text = "Save", AutoSize = true };
-            btnSaveRepo.Click += async (s, e) => { cfg.Repo = txtRepo.Text.Trim(); cfg.Save(); await LoadFromGitHub(); };
+            var btnSaveRepo = new Button { Text = "Change repository", AutoSize = true };
+            btnSaveRepo.Click += async (s, e) =>
+            {
+                string repo = txtRepo.Text.Trim();
+                if (repo == "" || repo == cfg.Repo) { txtRepo.Text = cfg.Repo; return; }
+                if (MessageBox.Show(this, "Switch to the repository \"" + repo + "\"?\nUnpublished changes will be lost.", "Repository", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                cfg.Repo = repo; cfg.Save(); await LoadFromGitHub();
+            };
             var btnSignOut = new Button { Text = "Disconnect GitHub", AutoSize = true };
             btnSignOut.Click += (s, e) => { cfg.Token = ""; cfg.Save(); UpdateGitHubLabel(null); };
             var btnFolder = new Button { Text = "Open app data folder", AutoSize = true };
