@@ -19,6 +19,8 @@ namespace TVBannersManager
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            Installer.CleanupOld();
+            if (Installer.OfferInstall(null)) return;
             Application.Run(new MainForm());
         }
     }
@@ -290,7 +292,7 @@ namespace TVBannersManager
             t.Controls.Add(note, 0, r0 + 1);
             t.SetColumnSpan(note, 2);
 
-            var adv = new GroupBox { Text = "Advanced", Dock = DockStyle.Top, Height = 110, Padding = new Padding(10) };
+            var adv = new GroupBox { Text = "Advanced", Dock = DockStyle.Top, Height = 150, Padding = new Padding(10) };
             var advFlow = new FlowLayoutPanel { Dock = DockStyle.Fill };
             txtRepo = new TextBox { Width = 260, Text = cfg.Repo };
             var btnSaveRepo = new Button { Text = "Change repository", AutoSize = true };
@@ -301,12 +303,20 @@ namespace TVBannersManager
                 if (MessageBox.Show(this, "Switch to the repository \"" + repo + "\"?\nUnpublished changes will be lost.", "Repository", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
                 cfg.Repo = repo; cfg.Save(); await LoadFromGitHub();
             };
-            var btnSignOut = new Button { Text = "Disconnect GitHub", AutoSize = true };
+            var btnSignOut = new Button { Text = "Sign out of GitHub", AutoSize = true };
             btnSignOut.Click += (s, e) => { cfg.Token = ""; cfg.Save(); UpdateGitHubLabel(null); };
             var btnFolder = new Button { Text = "Open app data folder", AutoSize = true };
             btnFolder.Click += (s, e) => Process.Start("explorer.exe", AppConfig.DataDir);
             advFlow.Controls.Add(new Label { Text = "GitHub repository:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) });
-            advFlow.Controls.AddRange(new Control[] { txtRepo, btnSaveRepo, btnSignOut, btnFolder });
+            var btnUpdate = new Button { Text = "Check for updates", AutoSize = true };
+            btnUpdate.Click += async (s, e) => await CheckForUpdate(false);
+            var btnInstallPc = new Button { Text = "Install on this computer", AutoSize = true, Enabled = !Installer.RunningInstalledCopy };
+            btnInstallPc.Click += (s, e) =>
+            {
+                try { Installer.Install(); MessageBox.Show(this, "Installed ✔  Icons were added to the Desktop and the Start menu.", Installer.AppName); }
+                catch (Exception ex) { MessageBox.Show(this, "Could not install: " + ex.Message, Installer.AppName); }
+            };
+            advFlow.Controls.AddRange(new Control[] { txtRepo, btnSaveRepo, btnSignOut, btnFolder, btnUpdate, btnInstallPc });
             adv.Controls.Add(advFlow);
 
             page.Controls.Add(adv);
@@ -401,31 +411,43 @@ namespace TVBannersManager
         async Task Startup()
         {
             Log("Ready. TV box address: " + (string.IsNullOrEmpty(cfg.TvIp) ? "(not set yet – click Find TV box)" : cfg.TvIp));
-            if (string.IsNullOrEmpty(cfg.Token))
-            {
-                UpdateGitHubLabel(null);
-                Status("Click \"Connect GitHub\" (top right) once, so this program can publish your banners.");
-                if (MessageBox.Show(this,
-                        "To publish banners, this program needs to connect to your GitHub account once.\n\nConnect now?",
-                        "TV Banners", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                    await ConnectGitHub();
-                return;
-            }
+            // No sign-in needed to look at banners or to set up a TV box.
+            // GitHub approval is asked only when you publish changes.
             await LoadFromGitHub();
+            await CheckForUpdate(true);
+        }
+
+        async Task CheckForUpdate(bool silent)
+        {
+            try
+            {
+                var v = await Installer.UpdateFromGitHub(cfg.Repo);
+                if (v == null)
+                {
+                    if (!silent) MessageBox.Show(this, "You have the latest version (v" + Installer.Short(Installer.CurrentVersion) + ").", Installer.AppName);
+                    return;
+                }
+                if (MessageBox.Show(this, "A new version was downloaded: v" + Installer.Short(v) + ".\n\nRestart the program now to use it?",
+                        Installer.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    Installer.Restart();
+            }
+            catch (Exception ex)
+            {
+                if (!silent) MessageBox.Show(this, "Could not check for updates: " + ex.Message, Installer.AppName);
+            }
         }
 
         void UpdateGitHubLabel(string login)
         {
-            lblGitHub.Text = login == null ? "GitHub: not connected" : "GitHub: " + login + "  ·  " + cfg.Repo;
-            btnGitHub.Text = login == null ? "Connect GitHub" : "Reconnect";
+            lblGitHub.Text = login == null ? "Not signed in (asked only when you publish)" : "GitHub: " + login + "  ·  " + cfg.Repo;
+            btnGitHub.Text = login == null ? "Sign in to GitHub" : "Switch account";
         }
 
-        async Task ConnectGitHub()
+        async Task<bool> ConnectGitHub(bool reload = true)
         {
             string token = null;
             try
             {
-                if (GitHub.ClientId.StartsWith("__")) throw new Exception("no client id");
                 var dc = await GitHub.StartDeviceFlow();
                 using (var dlg = new DeviceCodeDialog(dc.User, dc.Uri))
                 {
@@ -443,21 +465,23 @@ namespace TVBannersManager
             }
             catch (Exception ex)
             {
-                if (ex.Message != "no client id") MessageBox.Show(this, ex.Message, "GitHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                token = TokenPrompt.Ask(this);
+                if (MessageBox.Show(this, ex.Message + "\n\nUse a token instead?", "GitHub", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    token = TokenPrompt.Ask(this);
             }
-            if (string.IsNullOrEmpty(token)) return;
+            if (string.IsNullOrEmpty(token)) return false;
             try
             {
                 string login = await new GitHub(cfg.Repo, token).UserLogin();
                 cfg.Token = token;
                 cfg.Save();
                 UpdateGitHubLabel(login);
-                await LoadFromGitHub();
+                if (reload) await LoadFromGitHub();
+                return true;
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, "That did not work: " + ex.Message, "GitHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return false;
             }
         }
 
@@ -465,13 +489,20 @@ namespace TVBannersManager
 
         async Task LoadFromGitHub()
         {
-            if (string.IsNullOrEmpty(cfg.Token)) { UpdateGitHubLabel(null); return; }
             SetBusy(true);
             Status("Loading banners from GitHub…");
             try
             {
                 var api = Api();
-                UpdateGitHubLabel(await api.UserLogin());
+                if (api.SignedIn)
+                {
+                    try { UpdateGitHubLabel(await api.UserLogin()); }
+                    catch (GitHubException ex) when (ex.Status == 401)
+                    {
+                        cfg.Token = ""; cfg.Save(); api = Api(); UpdateGitHubLabel(null);
+                    }
+                }
+                else UpdateGitHubLabel(null);
                 var head = await api.GetHead();
                 var entries = (await api.Tree(head.TreeSha))
                     .Where(e => e.Type == "blob" && e.Path.StartsWith("banners/") && e.Path.IndexOf('/', 8) < 0)
@@ -494,10 +525,10 @@ namespace TVBannersManager
                     };
                     GitHub.Entry txt;
                     if (byName.TryGetValue(noExt + ".txt", out txt))
-                        b.ParseCaption(Encoding.UTF8.GetString(await api.Blob(txt.Sha)));
+                        b.ParseCaption(Encoding.UTF8.GetString(await api.File(head.CommitSha, txt.Path, txt.Sha)));
                     if (!b.IsVideo && e.Size < 30_000_000)
                     {
-                        try { b.ImageBytes = await api.Blob(e.Sha); } catch { }
+                        try { b.ImageBytes = await api.File(head.CommitSha, e.Path, e.Sha); } catch { }
                     }
                     newList.Add(b);
                 }
@@ -506,7 +537,7 @@ namespace TVBannersManager
                 GitHub.Entry st;
                 if (byName.TryGetValue("settings.json", out st))
                 {
-                    try { settings = Json.Parse(Encoding.UTF8.GetString(await api.Blob(st.Sha)).TrimStart('\uFEFF')); } catch { }
+                    try { settings = Json.Parse(Encoding.UTF8.GetString(await api.File(head.CommitSha, st.Path, st.Sha)).TrimStart('\uFEFF')); } catch { }
                 }
 
                 banners.Clear();
@@ -807,7 +838,12 @@ namespace TVBannersManager
             if (busy) return;
             ValidateChildren();
             ReadSettingsFromUi();
-            if (string.IsNullOrEmpty(cfg.Token)) { await ConnectGitHub(); if (string.IsNullOrEmpty(cfg.Token)) return; }
+            if (string.IsNullOrEmpty(cfg.Token))
+            {
+                if (MessageBox.Show(this, "To publish, approve this computer on GitHub once.\n\nA short code will be copied for you and GitHub will open – paste the code and click Authorize.\n\nContinue?",
+                        "Publish", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
+                if (!await ConnectGitHub(false)) return;
+            }
             if (banners.Count == 0 && MessageBox.Show(this, "There are no banners. Publish an empty list?", "Publish", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             SetBusy(true);
             var started = DateTime.UtcNow;

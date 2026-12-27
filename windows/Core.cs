@@ -196,7 +196,7 @@ namespace TVBannersManager
     class GitHub
     {
         // OAuth App "TV Banners Manager" (device flow). Client IDs are public, not secrets.
-        public const string ClientId = "__CLIENT_ID__";
+        public const string ClientId = "Ov23liDthKpgdSVjIkC0";
 
         readonly string token;
         readonly string repo;
@@ -290,6 +290,23 @@ namespace TVBannersManager
                 return bytes;
             }
         }
+
+        /// <summary>Reads a file. Without sign-in it uses raw.githubusercontent.com (no API limits).</summary>
+        public async Task<byte[]> File(string commitSha, string path, string blobSha)
+        {
+            if (string.IsNullOrEmpty(token))
+            {
+                string url = "https://raw.githubusercontent.com/" + repo + "/" + commitSha + "/" +
+                             string.Join("/", path.Split('/').Select(Uri.EscapeDataString));
+                using (var resp = await Net.Client.GetAsync(url))
+                {
+                    if (resp.IsSuccessStatusCode) return await resp.Content.ReadAsByteArrayAsync();
+                }
+            }
+            return await Blob(blobSha);
+        }
+
+        public bool SignedIn => !string.IsNullOrEmpty(token);
 
         public async Task<string> CreateBlob(byte[] data)
         {
