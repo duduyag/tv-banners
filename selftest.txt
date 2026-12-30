@@ -1,0 +1,18 @@
+OK   a new computer gets its own list without questions
+OK   a computer with 1.0.x settings is asked once
+OK   saving before the answer does not skip the question
+OK   a new place starts empty
+OK   the list survives a restart
+OK   settings survive a restart
+OK   another place does not see it
+OK   only enabled banners are sent
+OK   the file arrives intact
+OK   the preview page opens
+OK   nothing else in the folder is served
+OK   the TV's confirmation is received
+OK   removed files are cleaned up
+OK   the original photo is not touched
+OK   the program opens with an empty list
+OK   a banner added in the window is saved
+OK   the choice is remembered
+ALL PASSED
