@@ -4,7 +4,7 @@
 set -u
 APK=$1; OUT=$2; mkdir -p "$OUT"; P=com.drdudu.tvbanners; PORT=38127
 W=$(mktemp -d); LOG=$OUT/result.txt; : > "$LOG"
-fail() { echo "FAIL $1" | tee -a "$LOG"; echo "::error::$1"; adb logcat -d -s TvBanners AndroidRuntime | tail -40 | tee -a "$LOG"; exit 1; }
+fail() { echo "FAIL $1" | tee -a "$LOG"; echo "::error::$1"; adb logcat -d -s TvBanners AndroidRuntime | tail -40 | tee -a "$LOG"; cat "$W/http.log" >> "$LOG"; exit 1; }
 ok() { echo "OK   $1" | tee -a "$LOG"; }
 req() { grep -c "$1" "$W/http.log" || true; }
 wait_req() { for _ in $(seq 60); do [ "$(req "$1")" -ge "${2:-1}" ] && return 0; sleep 1; done; return 1; }
@@ -26,7 +26,7 @@ PY
 (cd "$W" && exec python3 -u -m http.server 8099 --bind 127.0.0.1 > "$W/http.log" 2>&1) & SRV=$!
 trap 'kill $SRV' EXIT
 sleep 1
-send() { adb reverse tcp:$PORT tcp:8099; adb shell am start -n $P/.MainActivity --es feed http://127.0.0.1:$PORT/$1/playlist.json --ez reload true; }
+send() { { adb reverse tcp:$PORT tcp:8099; adb shell am start -n $P/.MainActivity --es feed http://127.0.0.1:$PORT/$1/playlist.json --ez reload true; } 2>&1 | tee -a "$LOG"; }
 
 adb install -r "$APK" || fail "install"
 adb shell appops set $P SYSTEM_ALERT_WINDOW allow

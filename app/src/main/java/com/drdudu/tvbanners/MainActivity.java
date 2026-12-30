@@ -41,13 +41,7 @@ public class MainActivity extends Activity {
         //   am start -n com.drdudu.tvbanners/.MainActivity --ez reload true
         //   am start -n com.drdudu.tvbanners/.MainActivity --ez show_now true
         //   … --es feed <playlist.json address> --ez reload true   (which list this TV shows)
-        Intent cmd = getIntent();
-        String feed = cmd != null ? cmd.getStringExtra("feed") : null;
-        if (feed != null && feed.startsWith("http")) Prefs.setFeedUrl(this, feed);
-        if (cmd != null && (cmd.getBooleanExtra("reload", false) || cmd.getBooleanExtra("show_now", false))) {
-            Prefs.setEnabled(this, true);
-            if (cmd.getBooleanExtra("reload", false)) runService(OverlayService.ACTION_RELOAD);
-            if (cmd.getBooleanExtra("show_now", false)) runService(OverlayService.ACTION_SHOW_NOW);
+        if (runCommand(getIntent())) {
             finish();
             return;
         }
@@ -133,6 +127,25 @@ public class MainActivity extends Activity {
         start.requestFocus();
 
         if (Prefs.enabled(this)) runService(null);
+    }
+
+    /** A command that arrives while this screen is already open. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (runCommand(intent) && url != null) url.setText(Prefs.feedUrl(this));
+    }
+
+    private boolean runCommand(Intent cmd) {
+        if (cmd == null) return false;
+        boolean reload = cmd.getBooleanExtra("reload", false), showNow = cmd.getBooleanExtra("show_now", false);
+        if (!reload && !showNow) return false;
+        String feed = cmd.getStringExtra("feed");
+        if (feed != null && feed.startsWith("http")) Prefs.setFeedUrl(this, feed);
+        Prefs.setEnabled(this, true);
+        if (reload) runService(OverlayService.ACTION_RELOAD);
+        if (showNow) runService(OverlayService.ACTION_SHOW_NOW);
+        return true;
     }
 
     @Override
