@@ -1241,7 +1241,7 @@ namespace TVBannersManager
                 Text = "The existing online list (" + repo + ")\nOnly for its owner. Needs GitHub sign-in.",
                 DialogResult = DialogResult.No, Bounds = new Rectangle(20, 166, 520, 74)
             };
-            var note = new Label { Text = "Nothing is deleted. You can change this later under Timing & look → Advanced.", ForeColor = Color.DimGray, Bounds = new Rectangle(20, 254, 520, 30) };
+            var note = new Label { Text = "Nothing is deleted. You can change this later under Timing && look → Advanced.", ForeColor = Color.DimGray, Bounds = new Rectangle(20, 254, 520, 30) };
             f.Controls.AddRange(new Control[] { own, online, note, lbl });
             f.AcceptButton = own;
             return f;

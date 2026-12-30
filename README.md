@@ -10,6 +10,15 @@ Your PC: banners folder ──(double-click publish)──► GitHub ──► o
                                                   Xiaomi TV Box ◄─┘  shows a cube every N minutes
 ```
 
+## Every place has its own banners (from version 1.1)
+
+**TV Banners Manager** (Windows) keeps a separate, private list on each computer. A new installation starts empty,
+and the banners go straight from that computer to its TV over the local network. No GitHub account is needed and
+nothing is uploaded. The TV keeps showing the banners when the computer is off.
+
+The online list described below (the `banners` folder in this repository) is used only on computers where its owner chose
+**Timing & look → Advanced → Use my online list** and signed in to GitHub.
+
 ---
 
 ## 1. One-time setup on GitHub (~5 min)
@@ -25,8 +34,8 @@ Your PC: banners folder ──(double-click publish)──► GitHub ──► o
      `https://duduyag.github.io/tv-banners/playlist.json`. A browser preview is at
      `https://duduyag.github.io/tv-banners/`
 
-If you use a different GitHub user or repo name, nothing else needs changing: the app's default
-feed address is built from the repo name automatically.
+If you use a different GitHub user or repo name, nothing else needs changing in the app, only the address
+in `pc\install-on-tv.bat`.
 
 ## 2. One-time install on the Xiaomi TV Box S (~10 min)
 
@@ -48,7 +57,7 @@ Or run it by hand in a Command Prompt inside `C:\platform-tools`, replacing the 
 adb connect 192.168.1.50:5555
 adb install -r tv-banners.apk
 adb shell appops set com.drdudu.tvbanners SYSTEM_ALERT_WINDOW allow
-adb shell am start -n com.drdudu.tvbanners/.MainActivity
+adb shell am start -n com.drdudu.tvbanners/.MainActivity --es feed https://duduyag.github.io/tv-banners/playlist.json --ez reload true
 ```
 
 On the TV, the app screen shows *Overlay permission: GRANTED*. Press **Show a banner now**, then **HOME**:
