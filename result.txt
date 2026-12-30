@@ -1,0 +1,14 @@
+OK   a new TV starts empty
+38127
+Starting: Intent { cmp=com.drdudu.tvbanners/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+OK   a list sent by a computer arrives
+Starting: Intent { cmp=com.drdudu.tvbanners/.MainActivity (has extras) }
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+OK   the previous list is gone from the TV
+OK   shown with the computer disconnected
+38127
+Starting: Intent { cmp=com.drdudu.tvbanners/.MainActivity (has extras) }
+OK   removing all banners empties the TV
+OK   a TV updated from 1.0 keeps its list
+ALL PASSED
