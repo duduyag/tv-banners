@@ -11,11 +11,20 @@ final class Prefs {
     }
 
     static String feedUrl(Context c) {
-        return sp(c).getString("feedUrl", BuildConfig.DEFAULT_FEED_URL);
+        String set = sp(c).getString("feedUrl", null);
+        if (set != null) return set;
+        // Installed before every place had its own list: keep showing what this TV already shows.
+        // A new TV starts empty until a computer sends it something.
+        return sp(c).getString("cachedBase", "");
     }
 
     static void setFeedUrl(Context c, String url) {
         sp(c).edit().putString("feedUrl", url).apply();
+    }
+
+    /** The list lives on a nearby computer and is only reachable while that computer is sending it. */
+    static boolean isLocalFeed(String url) {
+        return url.startsWith("http://127.0.0.1:");
     }
 
     static boolean enabled(Context c) {

@@ -40,7 +40,10 @@ public class MainActivity extends Activity {
         // Remote commands from the Windows "TV Banners Manager" (via adb):
         //   am start -n com.drdudu.tvbanners/.MainActivity --ez reload true
         //   am start -n com.drdudu.tvbanners/.MainActivity --ez show_now true
+        //   … --es feed <playlist.json address> --ez reload true   (which list this TV shows)
         Intent cmd = getIntent();
+        String feed = cmd != null ? cmd.getStringExtra("feed") : null;
+        if (feed != null && feed.startsWith("http")) Prefs.setFeedUrl(this, feed);
         if (cmd != null && (cmd.getBooleanExtra("reload", false) || cmd.getBooleanExtra("show_now", false))) {
             Prefs.setEnabled(this, true);
             if (cmd.getBooleanExtra("reload", false)) runService(OverlayService.ACTION_RELOAD);

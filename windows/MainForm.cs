@@ -15,13 +15,16 @@ namespace TVBannersManager
     static class Program
     {
         [STAThread]
-        static void Main()
+        static int Main()
         {
+            string test = Environment.GetEnvironmentVariable("TVB_SELFTEST");
+            if (test != null) return SelfTest.Run(test);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Installer.CleanupOld();
-            if (Installer.OfferInstall(null)) return;
+            if (Installer.OfferInstall(null)) return 0;
             Application.Run(new MainForm());
+            return 0;
         }
     }
 
@@ -31,6 +34,11 @@ namespace TVBannersManager
         readonly List<Banner> banners = new List<Banner>();
         Dictionary<string, object> settings = new Dictionary<string, object>();
         bool dirty, loading, loadingSettings, settingsLoaded, busy;
+        LocalStore store;
+        LocalFeed feed;
+        Button btnLocalMode, btnCloudMode;
+        Control[] cloudOnly;
+        Label lblPlace, lblSaveNote;
 
         static readonly Color Accent = Color.FromArgb(0, 120, 212);
         static readonly Font UiFont = new Font("Segoe UI", 10f);
@@ -135,12 +143,12 @@ namespace TVBannersManager
             btnPublish.FlatAppearance.BorderSize = 0;
             btnPublish.Click += async (s, e) => await Publish();
             btnPreview = new Button { Text = "Preview in browser", Dock = DockStyle.Right, Width = 170 };
-            btnPreview.Click += (s, e) => OpenUrl(cfg.PagesUrl);
+            btnPreview.Click += (s, e) => OpenUrl(cfg.IsLocal ? feed.PreviewUrl : cfg.PagesUrl);
             btnReload = new Button { Text = "Reload", Dock = DockStyle.Right, Width = 100 };
             btnReload.Click += async (s, e) =>
             {
                 if (dirty && MessageBox.Show(this, "Discard your unpublished changes and reload?", "TV Banners", MessageBoxButtons.YesNo) == DialogResult.No) return;
-                await LoadFromGitHub();
+                await LoadList();
             };
             lblStatus = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray };
             bottom.Controls.Add(lblStatus);
@@ -284,15 +292,15 @@ namespace TVBannersManager
             int r0 = t.RowCount; t.RowCount = r0 + 1;
             t.Controls.Add(btnSaveSettings, 0, r0);
             t.SetColumnSpan(btnSaveSettings, 2);
-            var note = new Label
+            var note = lblSaveNote = new Label
             {
-                Text = "This saves these settings together with your banners. The TV updates within about 2 minutes.",
+                Text = "",
                 AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(0, 8, 0, 0)
             };
             t.Controls.Add(note, 0, r0 + 1);
             t.SetColumnSpan(note, 2);
 
-            var adv = new GroupBox { Text = "Advanced", Dock = DockStyle.Top, Height = 150, Padding = new Padding(10) };
+            var adv = new GroupBox { Text = "Advanced", Dock = DockStyle.Top, Height = 190, Padding = new Padding(10) };
             var advFlow = new FlowLayoutPanel { Dock = DockStyle.Fill };
             txtRepo = new TextBox { Width = 260, Text = cfg.Repo };
             var btnSaveRepo = new Button { Text = "Change repository", AutoSize = true };
@@ -307,7 +315,18 @@ namespace TVBannersManager
             btnSignOut.Click += (s, e) => { cfg.Token = ""; cfg.Save(); UpdateGitHubLabel(null); };
             var btnFolder = new Button { Text = "Open app data folder", AutoSize = true };
             btnFolder.Click += (s, e) => Process.Start("explorer.exe", AppConfig.DataDir);
-            advFlow.Controls.Add(new Label { Text = "GitHub repository:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) });
+            lblPlace = new Label { AutoSize = true, Margin = new Padding(0, 6, 0, 6) };
+            advFlow.Controls.Add(lblPlace);
+            advFlow.SetFlowBreak(lblPlace, true);
+            btnCloudMode = new Button { Text = "Use my online list (GitHub)…", AutoSize = true };
+            btnCloudMode.Click += async (s, e) => { if (ConfirmSwitch()) await SwitchToCloud(); };
+            btnLocalMode = new Button { Text = "Use a separate list for this place…", AutoSize = true };
+            btnLocalMode.Click += async (s, e) => { if (ConfirmSwitch()) { SwitchToLocal(); await LoadList(); } };
+            advFlow.Controls.Add(btnCloudMode);
+            advFlow.Controls.Add(btnLocalMode);
+            var lblRepo = new Label { Text = "GitHub repository:", AutoSize = true, Margin = new Padding(0, 6, 4, 0) };
+            advFlow.Controls.Add(lblRepo);
+            cloudOnly = new Control[] { lblRepo, txtRepo, btnSaveRepo, btnSignOut };
             var btnUpdate = new Button { Text = "Check for updates", AutoSize = true };
             btnUpdate.Click += async (s, e) => await CheckForUpdate(false);
             var btnInstallPc = new Button { Text = "Install on this computer", AutoSize = true, Enabled = !Installer.RunningInstalledCopy };
@@ -413,15 +432,158 @@ namespace TVBannersManager
             Log("Ready. TV box address: " + (string.IsNullOrEmpty(cfg.TvIp) ? "(not set yet – click Find TV box)" : cfg.TvIp));
             // No sign-in needed to look at banners or to set up a TV box.
             // GitHub approval is asked only when you publish changes.
-            await LoadFromGitHub();
-            await CheckForUpdate(true);
+            if (cfg.NeedsChoice)
+            {
+                if (ChooseListDialog.Ask(this, cfg.Repo) != DialogResult.No || !await SwitchToCloud(false)) SwitchToLocal();
+            }
+            else cfg.Save();
+            await LoadList();
+            if (Environment.GetEnvironmentVariable("TVB_SELFTEST") == null) await CheckForUpdate(true);
+        }
+
+        // =====================================================================  which list this computer uses
+
+        bool ConfirmSwitch() =>
+            !busy && MessageBox.Show(this, "Show a different banner list on this computer?\n\nNo banners are deleted. The TV changes only when you click \"Publish to TV\"." +
+                (dirty ? "\nYour unpublished changes will be lost." : ""), Installer.AppName, MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+
+        /// <summary>From now on this computer has its own private list and no access to the online one.</summary>
+        void SwitchToLocal()
+        {
+            cfg.NeedsChoice = false;
+            cfg.Mode = AppConfig.Local;
+            cfg.Token = "";
+            cfg.Save();
+        }
+
+        /// <summary>Uses the online list. Only for someone who can sign in as its owner.</summary>
+        async Task<bool> SwitchToCloud(bool load = true)
+        {
+            bool allowed = false;
+            try
+            {
+                if (cfg.Token == "" && !await ConnectGitHub(false)) return false;
+                allowed = await Api().CanWrite();
+                if (!allowed)
+                    MessageBox.Show(this, "This GitHub account cannot change the list " + cfg.Repo + ".\nThis computer keeps its own separate list.", "GitHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (GitHubException ex) when (ex.Status == 401)
+            {
+                MessageBox.Show(this, "The GitHub sign-in expired. Try again to sign in.", "GitHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not reach GitHub: " + ex.Message, "GitHub", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            if (!allowed)
+            {
+                cfg.Token = "";
+                if (!cfg.NeedsChoice) cfg.Save();
+                return false;
+            }
+            cfg.NeedsChoice = false;
+            cfg.Mode = AppConfig.Cloud;
+            cfg.Save();
+            if (load) await LoadList();
+            return true;
+        }
+
+        void ShowMode()
+        {
+            bool local = cfg.IsLocal;
+            foreach (var c in cloudOnly) c.Visible = !local;
+            btnLocalMode.Visible = !local;
+            btnCloudMode.Visible = local;
+            btnGitHub.Parent.Visible = !local;
+            if (local) lblGitHub.Text = "Private list · only on this computer";
+            lblPlace.Text = local
+                ? "This computer has its own private list. It is not shared with any other computer."
+                : "This computer uses the online list. Changes here appear on every computer and TV that uses it.";
+            lblSaveNote.Text = local
+                ? "This saves these settings together with your banners and sends them to the TV. The TV must be on."
+                : "This saves these settings together with your banners. The TV updates within about 2 minutes.";
+        }
+
+        internal async Task LoadList()
+        {
+            ShowMode();
+            if (cfg.IsLocal) LoadLocal(); else await LoadFromGitHub();
+        }
+
+        void LoadLocal()
+        {
+            if (store == null) { store = new LocalStore(cfg.PlaceId); feed = new LocalFeed(cfg.PlaceId); }
+            banners.Clear();
+            try
+            {
+                banners.AddRange(store.Load(out settings));
+                Status(banners.Count == 0
+                    ? "No banners here yet. Click \"+ Add photo / video…\" to start."
+                    : banners.Count + " banner(s) loaded. Add, edit or reorder, then click \"Publish to TV\".");
+            }
+            catch (Exception ex) { settings = new Dictionary<string, object>(); Status("Could not load: " + ex.Message); }
+            foreach (var b in banners) b.Thumb = MakeThumb(b);
+            ShowSettings();
+            ReadSettingsFromUi();
+            feed.SetList(banners, settings);
+            RefreshList(banners.Count > 0 ? 0 : -1);
+            SetDirty(false);
+        }
+
+        internal void SaveLocal()
+        {
+            store.Save(banners, settings);
+            feed.SetList(banners, settings);
+            RefreshList(list.SelectedIndices.Count > 0 ? list.SelectedIndices[0] : (banners.Count > 0 ? 0 : -1));
+            SetDirty(false);
+        }
+
+        async Task PublishLocal()
+        {
+            SetBusy(true);
+            bool saved = false;
+            try
+            {
+                SaveLocal();
+                saved = true;
+                if (CurrentIp() == "") { Status("Saved on this computer. To show it, set up the TV in the \"TV box setup\" tab."); return; }
+                Status("Sending to the TV…");
+                var adb = await ConnectTv();
+                if (adb == null) throw new Exception("could not connect to the TV. Is it on? See the \"TV box setup\" tab.");
+                await SendToTv(adb, false);
+                Status("Published ✔  " + banners.Count(b => !b.Disabled) + " banner(s) are on the TV  (size " + Json.Int(settings, "widthPercent", 28) + "%, every " + (Json.Int(settings, "intervalSeconds", 180) / 60) + " min)");
+            }
+            catch (Exception ex)
+            {
+                string msg = (saved ? "Your banners are saved on this computer, but were not sent to the TV:\n" : "Could not save:\n") + ex.Message;
+                Status("Publish failed: " + ex.Message);
+                MessageBox.Show(this, msg, "Publish", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { SetBusy(false); }
+        }
+
+        /// <summary>Installs or updates the TV app when needed, then sends this place's list.</summary>
+        async Task SendToTv(Adb adb, bool forceInstall)
+        {
+            var need = new Version(1, 1);
+            if (forceInstall || await adb.AppVersion(cfg.TvIp) < need)
+            {
+                Status("Installing the TV app…");
+                if (!await adb.InstallApp(cfg.TvIp, cfg.ApkUrl, null)) throw new Exception("the TV app could not be installed. See the \"TV box setup\" tab.");
+                if (await adb.AppVersion(cfg.TvIp) < need) throw new Exception("the TV app is too old. Try again in a few minutes.");
+            }
+            Log("Sending this place's banners to the TV…");
+            Status("Sending to the TV…");
+            await adb.SendLocal(cfg.TvIp, feed);
+            Log("The TV now has this place's banners ✔");
+            if (banners.Any(b => !b.Disabled)) await adb.Command(cfg.TvIp, "show_now");
         }
 
         async Task CheckForUpdate(bool silent)
         {
             try
             {
-                var v = await Installer.UpdateFromGitHub(cfg.Repo);
+                var v = await Installer.UpdateFromGitHub(AppConfig.ProgramRepo);
                 if (v == null)
                 {
                     if (!silent) MessageBox.Show(this, "You have the latest version (v" + Installer.Short(Installer.CurrentVersion) + ").", Installer.AppName);
@@ -623,7 +785,7 @@ namespace TVBannersManager
                 thumbs.Images.Add(b.Thumb ?? MakeThumb(b));
                 string name = (i + 1) + ".  " + (string.IsNullOrWhiteSpace(b.Title) ? "(no title)" : b.Title);
                 if (b.Disabled) name += "   [off]";
-                if (b.LocalPath != null) name += "   [new]";
+                if (b.IsNew) name += "   [new]";
                 string dates = (b.From != "" || b.Until != "") ? (Nice(b.From) + " → " + Nice(b.Until)) : "always";
                 var it = new ListViewItem(name, i);
                 it.SubItems.Add(b.Duration > 0 ? b.Duration.ToString() : "default");
@@ -695,7 +857,7 @@ namespace TVBannersManager
             int idx = banners.IndexOf(b);
             var it = list.Items[idx];
             loading = true;
-            string name = (idx + 1) + ".  " + (string.IsNullOrWhiteSpace(b.Title) ? "(no title)" : b.Title) + (b.Disabled ? "   [off]" : "") + (b.LocalPath != null ? "   [new]" : "");
+            string name = (idx + 1) + ".  " + (string.IsNullOrWhiteSpace(b.Title) ? "(no title)" : b.Title) + (b.Disabled ? "   [off]" : "") + (b.IsNew ? "   [new]" : "");
             it.Text = name;
             it.SubItems[1].Text = b.Duration > 0 ? b.Duration.ToString() : "default";
             it.SubItems[2].Text = (b.From != "" || b.Until != "") ? (Nice(b.From) + " → " + Nice(b.Until)) : "always";
@@ -711,6 +873,10 @@ namespace TVBannersManager
             btnPublish.Text = d ? "Publish to TV  ●" : "Publish to TV";
             btnPublish.BackColor = d ? Color.FromArgb(16, 137, 62) : Accent;
         }
+
+        internal List<Banner> TestBanners => banners;
+        internal void TestAdd(string file) => AddFiles(new[] { file });
+        internal void TestTab(int i) => tabs.SelectedIndex = i;
 
         void PickFiles()
         {
@@ -838,6 +1004,7 @@ namespace TVBannersManager
             if (busy) return;
             ValidateChildren();
             ReadSettingsFromUi();
+            if (cfg.IsLocal) { await PublishLocal(); return; }
             if (string.IsNullOrEmpty(cfg.Token))
             {
                 if (MessageBox.Show(this, "To publish, approve this computer on GitHub once.\n\nA short code will be copied for you and GitHub will open – paste the code and click Authorize.\n\nContinue?",
@@ -928,7 +1095,7 @@ namespace TVBannersManager
                 var c = await adb.Run("connect " + cfg.TvIp + ":5555", 15);
                 var st = await adb.Run("-s " + cfg.TvIp + ":5555 get-state", 10);
                 if (!st.Out.Trim().EndsWith("device")) return;
-                await adb.Command(cfg.TvIp, "reload");
+                await adb.SetFeed(cfg.TvIp, cfg.PagesUrl + "playlist.json");
                 Log("Told the TV to download the new banners.");
                 await Task.Delay(25000);
                 await adb.Command(cfg.TvIp, "show_now");
@@ -995,7 +1162,13 @@ namespace TVBannersManager
                 if (adb == null) return;
                 string model = await adb.Model(cfg.TvIp);
                 if (model != "") Log("TV box model: " + model);
-                if (await adb.InstallApp(cfg.TvIp, cfg.ApkUrl))
+                if (cfg.IsLocal)
+                {
+                    await SendToTv(adb, true);
+                    MessageBox.Show(this, "The TV app is installed and shows only this place's banners.\n\nFrom now on just add banners in the Banners tab and click \"Publish to TV\".",
+                        "Done", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else if (await adb.InstallApp(cfg.TvIp, cfg.ApkUrl, cfg.PagesUrl + "playlist.json"))
                 {
                     Log("✔ All done. A banner will appear on the TV in a few seconds, then every few minutes.");
                     await Task.Delay(8000);
@@ -1046,6 +1219,39 @@ namespace TVBannersManager
     }
 
     // =========================================================================  small dialogs
+
+    /// <summary>Shown once after updating from a version in which all computers shared one list. Yes = own list, No = online list.</summary>
+    static class ChooseListDialog
+    {
+        public static Form Build(string repo)
+        {
+            var f = new Form
+            {
+                Text = Installer.AppName, Font = new Font("Segoe UI", 10f), ClientSize = new Size(560, 300), FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterParent
+            };
+            var lbl = new Label { Text = "Which banners belong on this computer?", Font = new Font("Segoe UI Semibold", 13f), Dock = DockStyle.Top, Height = 54, Padding = new Padding(16, 16, 16, 0) };
+            var own = new Button
+            {
+                Text = "A new, separate list for this place\nStarts empty. Not connected to any other computer.",
+                DialogResult = DialogResult.Yes, Bounds = new Rectangle(20, 64, 520, 90), BackColor = Color.FromArgb(0, 120, 212), ForeColor = Color.White, FlatStyle = FlatStyle.Flat
+            };
+            var online = new Button
+            {
+                Text = "The existing online list (" + repo + ")\nOnly for its owner. Needs GitHub sign-in.",
+                DialogResult = DialogResult.No, Bounds = new Rectangle(20, 166, 520, 74)
+            };
+            var note = new Label { Text = "Nothing is deleted. You can change this later under Timing & look → Advanced.", ForeColor = Color.DimGray, Bounds = new Rectangle(20, 254, 520, 30) };
+            f.Controls.AddRange(new Control[] { own, online, note, lbl });
+            f.AcceptButton = own;
+            return f;
+        }
+
+        public static DialogResult Ask(IWin32Window owner, string repo)
+        {
+            using (var f = Build(repo)) return f.ShowDialog(owner);
+        }
+    }
 
     class DeviceCodeDialog : Form
     {

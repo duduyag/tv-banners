@@ -68,6 +68,7 @@ public class OverlayService extends Service {
     private WindowManager wm;
     private View currentCard;
     private volatile Playlist playlist;
+    private volatile String playlistFeed = "";
     private int nextIndex = 0;
     private boolean loopsStarted = false;
 
@@ -96,8 +97,16 @@ public class OverlayService extends Service {
             hideCard(false);
             main.postDelayed(showTask, 500);
         } else if (ACTION_RELOAD.equals(action)) {
+            // The TV now belongs to another list: stop showing the previous one right away.
+            if (!Prefs.feedUrl(this).equals(playlistFeed)) {
+                playlist = null;
+                hideCard(false);
+                main.removeCallbacks(showTask);
+                main.postDelayed(showTask, 5000);
+            }
             main.removeCallbacks(refreshTask);
-            main.post(refreshTask);
+            io.execute(() -> refreshBlocking(true));
+            main.postDelayed(refreshTask, 10 * 60_000L);
         }
         return START_STICKY;
     }
@@ -131,7 +140,7 @@ public class OverlayService extends Service {
     private final Runnable refreshTask = new Runnable() {
         @Override
         public void run() {
-            io.execute(OverlayService.this::refreshBlocking);
+            io.execute(() -> refreshBlocking(false));
             Playlist p = playlist;
             long minutes = p != null ? Math.max(1, p.refreshMinutes) : 10;
             main.postDelayed(this, minutes * 60_000L);
@@ -173,21 +182,30 @@ public class OverlayService extends Service {
         try {
             File f = new File(getFilesDir(), "playlist.json");
             String base = Prefs.sp(this).getString("cachedBase", null);
-            if (!f.exists() || base == null) return;
+            if (!f.exists() || base == null || !base.equals(Prefs.feedUrl(this))) return;
             Playlist p = Playlist.parse(readFile(f), base);
             File mediaDir = new File(getFilesDir(), "media");
             for (Playlist.Item it : p.items) {
                 File m = new File(mediaDir, cacheName(it));
                 if (m.exists() && m.length() > 0) it.local = m;
             }
-            if (playlist == null) playlist = p;
+            if (playlist == null) {
+                playlist = p;
+                playlistFeed = base;
+            }
         } catch (Exception e) {
             Log.w(TAG, "cached playlist unreadable", e);
         }
     }
 
-    private void refreshBlocking() {
+    private void refreshBlocking(boolean asked) {
         String feed = Prefs.feedUrl(this);
+        if (feed.isEmpty()) {
+            Prefs.setStatus(this, "Waiting for banners - send them from TV Banners Manager on the computer");
+            return;
+        }
+        // A list kept on a computer is sent by that computer, there is nothing to check in between.
+        if (!asked && Prefs.isLocalFeed(feed)) return;
         String time = new SimpleDateFormat("dd/MM HH:mm", Locale.ROOT).format(new Date());
         try {
             String json = new String(httpGet(feed + (feed.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()),
@@ -228,6 +246,14 @@ public class OverlayService extends Service {
             writeFile(new File(getFilesDir(), "playlist.json"), json);
             Prefs.sp(this).edit().putString("cachedBase", feed).apply();
             playlist = p;
+            playlistFeed = feed;
+            if (Prefs.isLocalFeed(feed)) {
+                try {
+                    httpGet(feed.substring(0, feed.lastIndexOf('/') + 1) + "done?ok=" + ok + "&failed=" + failed);
+                } catch (Exception e) {
+                    Log.w(TAG, "could not confirm", e);
+                }
+            }
             Prefs.setStatus(this, "Updated " + time + " - " + ok + " banner(s) ready"
                     + (failed > 0 ? ", " + failed + " failed to download" : ""));
         } catch (Exception e) {

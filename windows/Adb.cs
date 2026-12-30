@@ -113,7 +113,47 @@ namespace TVBannersManager
             return false;
         }
 
-        public async Task<bool> InstallApp(string ip, string apkUrl)
+        /// <summary>Version of the TV app on the box, 0.0 when it is not installed.</summary>
+        public async Task<Version> AppVersion(string ip)
+        {
+            var r = await Run("-s " + Target(ip) + " shell dumpsys package " + Package, 30);
+            var m = System.Text.RegularExpressions.Regex.Match(r.Out ?? "", @"versionName=(\d+(\.\d+)+)");
+            return m.Success ? new Version(m.Groups[1].Value) : new Version(0, 0);
+        }
+
+        /// <summary>Tells the TV which list it belongs to and makes it load that list now.</summary>
+        public async Task SetFeed(string ip, string feedUrl)
+        {
+            var r = await Run("-s " + Target(ip) + " shell am start -n " + Package + "/.MainActivity --es feed " + feedUrl + " --ez reload true", 30);
+            if (r.Code != 0) throw new Exception("The TV did not accept the command: " + r.Out);
+        }
+
+        /// <summary>Sends this place's private list straight from this computer to the TV, through the adb connection.</summary>
+        public async Task SendLocal(string ip, LocalFeed feed)
+        {
+            string dev = "-s " + Target(ip) + " ";
+            string tunnel = "tcp:" + LocalFeed.TvPort;
+            var r = await Run(dev + "reverse " + tunnel + " tcp:" + feed.Port, 20);
+            if (r.Code != 0) throw new Exception("Could not open the connection to the TV: " + r.Out);
+            try
+            {
+                var done = feed.WaitForTv();
+                await SetFeed(ip, feed.TvUrl);
+                DateTime last;
+                do
+                {
+                    last = feed.LastActivity;
+                    // Give up only when the TV has been silent for a while; a big video may take minutes.
+                    if (await Task.WhenAny(done, Task.Delay(90000)) == done) break;
+                } while (feed.LastActivity > last || feed.Sending);
+                if (!done.IsCompleted) throw new Exception("The TV did not answer. Check that it is on, then try again.");
+                if (done.Result > 0) throw new Exception(done.Result + " file(s) did not reach the TV. Try again.");
+            }
+            finally { await Run(dev + "reverse --remove " + tunnel, 15); }
+        }
+
+        /// <param name="feedUrl">List this TV should show, or null to leave that to the caller.</param>
+        public async Task<bool> InstallApp(string ip, string apkUrl, string feedUrl)
         {
             string t = Target(ip);
             string apk = Path.Combine(AppConfig.DataDir, "tv-banners.apk");
@@ -138,8 +178,11 @@ namespace TVBannersManager
             await Run("-s " + t + " shell appops set " + Package + " SYSTEM_ALERT_WINDOW allow", 30);
             var chk = await Run("-s " + t + " shell appops get " + Package + " SYSTEM_ALERT_WINDOW", 30);
             log.Report(chk.Out.ToLowerInvariant().Contains("allow") ? "Permission granted ✔" : "Permission state: " + chk.Out);
-            log.Report("Starting the app on the TV…");
-            await Run("-s " + t + " shell am start -n " + Package + "/.MainActivity --ez reload true", 30);
+            if (feedUrl != null)
+            {
+                log.Report("Starting the app on the TV…");
+                await SetFeed(ip, feedUrl);
+            }
             return true;
         }
 

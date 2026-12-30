@@ -21,13 +21,30 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Build
-        run: dotnet build windows/TVBannersManager.csproj -c Release -p:Version=1.0.${{ github.run_number }}
+        run: dotnet build windows/TVBannersManager.csproj -c Release -p:Version=1.1.${{ github.run_number }}
 
       - name: Collect
         shell: pwsh
         run: Copy-Item windows/bin/Release/net48/TVBannersManager.exe TVBannersManager.exe
 
+      - name: Self-test
+        shell: pwsh
+        run: |
+          $env:TVB_SELFTEST = "$pwd\selftest"
+          $env:TVB_DATA = "$pwd\selftest-data"
+          $p = Start-Process .\TVBannersManager.exe -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "::error::self-test hung" }
+          Get-Content selftest\selftest.txt -Encoding UTF8
+          if ($p.ExitCode -ne 0) { Write-Output "::error::$((Get-Content selftest\selftest.txt -Encoding UTF8 | Select-Object -Last 3) -join ' | ')"; exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest
+          path: selftest
+
       - name: Publish as a release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-latest
@@ -40,3 +57,12 @@ jobs:
         with:
           name: TVBannersManager
           path: TVBannersManager.exe
+
+      - name: Save test results (test branches only)
+        if: always() && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          cd selftest
+          git init -q . && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm results
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/ci-selftest

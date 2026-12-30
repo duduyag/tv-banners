@@ -11,7 +11,7 @@ pause
 adb connect %TVIP%:5555
 adb -s %TVIP%:5555 install -r tv-banners.apk
 adb -s %TVIP%:5555 shell appops set com.drdudu.tvbanners SYSTEM_ALERT_WINDOW allow
-adb -s %TVIP%:5555 shell am start -n com.drdudu.tvbanners/.MainActivity
+adb -s %TVIP%:5555 shell am start -n com.drdudu.tvbanners/.MainActivity --es feed https://duduyag.github.io/tv-banners/playlist.json --ez reload true
 echo.
 echo Done. On the TV press "Show a banner now", then HOME - the banner appears over any app.
 pause

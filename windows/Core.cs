@@ -81,11 +81,20 @@ namespace TVBannersManager
     // ------------------------------------------------------------------ settings stored on this PC
     class AppConfig
     {
+        /// <summary>Where the program and the TV app are downloaded from (not the banner list).</summary>
+        public const string ProgramRepo = "duduyag/tv-banners";
+        public const string Local = "local", Cloud = "cloud";
+
+        /// <summary>local = this computer has its own private list. cloud = the list in the GitHub repository.</summary>
+        public string Mode = Local;
+        /// <summary>Settings from a version without private lists: ask once which list this computer uses.</summary>
+        public bool NeedsChoice;
+        public string PlaceId = "";
         public string Repo = "duduyag/tv-banners";
         public string TvIp = "";
         public string TokenProtected = "";
 
-        static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TVBanners");
+        static string Dir => Environment.GetEnvironmentVariable("TVB_DATA") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TVBanners");
         static string FilePath => Path.Combine(Dir, "config.json");
         public static string DataDir { get { Directory.CreateDirectory(Dir); return Dir; } }
 
@@ -100,16 +109,22 @@ namespace TVBannersManager
                     c.Repo = Json.Str(d, "repo", c.Repo);
                     c.TvIp = Json.Str(d, "tvIp", "");
                     c.TokenProtected = Json.Str(d, "token", "");
+                    c.PlaceId = Json.Str(d, "place", "");
+                    string mode = Json.Str(d, "mode", "");
+                    c.NeedsChoice = mode == "";
+                    c.Mode = mode == Cloud ? Cloud : Local;
                 }
             }
             catch { }
+            if (c.PlaceId == "") c.PlaceId = Guid.NewGuid().ToString("N");
             return c;
         }
 
         public void Save()
         {
             Directory.CreateDirectory(Dir);
-            var d = new Dictionary<string, object> { { "repo", Repo }, { "tvIp", TvIp }, { "token", TokenProtected } };
+            var d = new Dictionary<string, object> { { "repo", Repo }, { "tvIp", TvIp }, { "token", TokenProtected }, { "place", PlaceId } };
+            if (!NeedsChoice) d["mode"] = Mode;
             File.WriteAllText(FilePath, Json.Pretty(d), new UTF8Encoding(false));
         }
 
@@ -135,7 +150,8 @@ namespace TVBannersManager
         public string Owner => Repo.Split('/')[0];
         public string RepoName => Repo.Split('/').Length > 1 ? Repo.Split('/')[1] : Repo;
         public string PagesUrl => "https://" + Owner.ToLowerInvariant() + ".github.io/" + RepoName + "/";
-        public string ApkUrl => "https://github.com/" + Repo + "/releases/latest/download/tv-banners.apk";
+        public bool IsLocal => Mode == Local;
+        public string ApkUrl => "https://github.com/" + ProgramRepo + "/releases/latest/download/tv-banners.apk";
     }
 
     // ------------------------------------------------------------------ HTTP
@@ -235,6 +251,14 @@ namespace TVBannersManager
         {
             var d = await Call(HttpMethod.Get, "/user");
             return Json.Str(d, "login");
+        }
+
+        /// <summary>True only for people who are allowed to change this repository.</summary>
+        public async Task<bool> CanWrite()
+        {
+            var p = Json.Obj(await Call(HttpMethod.Get, "/repos/" + repo), "permissions");
+            object v;
+            return p != null && p.TryGetValue("push", out v) && v is bool && (bool)v;
         }
 
         public async Task<string> DefaultBranch()
@@ -393,7 +417,9 @@ namespace TVBannersManager
         public string BaseName = "banner";   // name without number prefix and extension
         public string Ext = ".jpg";
         public string MediaSha;              // existing file in the repo
-        public string LocalPath;             // new file chosen on this PC
+        public string LocalPath;             // file on this PC
+        public bool Stored;                  // LocalPath is already in this place's private list
+        public bool IsNew => LocalPath != null && !Stored;
         public bool Disabled;
         public string Title = "", Text = "";
         public int Duration;                 // 0 = default
